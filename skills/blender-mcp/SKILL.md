@@ -1,6 +1,6 @@
 ---
 name: blender-mcp
-description: Drives a running Blender from Claude in any project through the `mcp-for-blender` MCP server and its addon: model with Python, look at the viewport from any angle, pull assets from Poly Haven and Sketchfab. Optionally hands the result to Unity, via the Unity MCP's `blender_bridge` (export → import → place → scale in one call) or an exported FBX and `import_model_file`. Covers first-time setup: install Blender, enable the addon persistently, register the server at user scope with telemetry off. Also covers the failure modes: no `mcp__blender__*` tools, Blender killed with the session that launched it, addon not listening, a Unity package that predates the bridge, GLB without glTFast. Use when the user asks "is there a Blender MCP", "connect Claude to Blender", "model this in Blender", "bring this Blender model into Unity", "export from Blender to Unity", "import the .blend", "screenshot Blender", "run this script in Blender", "make a 3D asset for the game", or "set up Blender MCP".
+description: Drives a running Blender from Claude in any project through the `mcp-for-blender` MCP server and its addon: model with Python, look at the viewport from any angle, pull assets from Poly Haven and Sketchfab. Optionally hands the result to Unity, via the Unity MCP's `blender_bridge` (export → import → place → scale in one call) or an exported FBX and `import_model_file`. Covers first-time setup: install Blender, enable the addon persistently, register the server at user scope with telemetry off. Keeps memory down: builds and exports headless (~140 MB vs 1–3.6 GB for the GUI), leaves viewports in solid shading, and quits Blender when done. Also covers the failure modes: no `mcp__blender__*` tools, addon not listening, a Unity package that predates the bridge, GLB without glTFast. Use when the user asks "is there a Blender MCP", "Blender is using too much memory", "connect Claude to Blender", "model this in Blender", "bring this Blender model into Unity", "export from Blender to Unity", "import the .blend", "screenshot Blender", "run this script in Blender", "make a 3D asset for the game", or "set up Blender MCP".
 allowed-tools: "Bash(lsof *) Bash(ls *) Bash(git *) Bash(grep *) Bash(uvx *) Bash(which *) Read Grep Glob"
 argument-hint: "[status | setup | <what to model or import>]"
 ---
@@ -19,9 +19,14 @@ Model with the Blender server. Use the bridge only for the handoff into a Unity 
 ## Preflight — run in order, stop at the first failure
 
 1. **Blender tools are loaded.** Look for `mcp__blender__*` in your toolset, deferred tools included; search for them with `ToolSearch` before concluding they're missing. If they are absent, the server isn't registered for this user. Tell the user the one command under **Setup → Blender server** and that Claude Code must restart after it. Don't run `uvx mcp-for-blender` yourself to stand in for the tools.
-2. **Blender is running with the addon listening.** `lsof -nP -iTCP:9876 -sTCP:LISTEN`. If nothing is listening, launch Blender **detached**, so it outlives this session's turn: `open -a Blender` on macOS, or `nohup blender >/dev/null 2>&1 &` on Linux. **Never** start Blender as a `run_in_background` task or a foreground Bash call: an interrupt or the end of the task kills it, along with any unsaved work. An addon enabled persistently (see Setup) starts its server when Blender opens. If the port still isn't listening after ~20 s, ask the user to press **Start MCP Server** in the N panel's **MCP for Blender** tab. Don't script Blender's UI with osascript or synthetic input.
-3. **Probe.** `mcp__blender__get_scene_info`. Note the object names; later calls take them verbatim.
-4. **Unity handoff only (skip otherwise):**
+2. **Do you need the GUI at all?** A script that only builds and exports — the usual case once a build script exists — runs headless with no MCP server, no socket and no window. It finishes and frees its memory (see **Memory**):
+   ```
+   /Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python <build.py> -- <args>
+   ```
+   Use the GUI and the MCP tools only for interactive work: looking at the result, iterating on shapes, asset search.
+3. **Blender is running with the addon listening.** `lsof -nP -iTCP:9876 -sTCP:LISTEN`. If nothing is listening, start it as a `run_in_background` task of this session. It then ends with the session, which is what you want: an open Blender holds 1–3.6 GB. When it should outlive the session, the user asks for that and you use `open -a Blender`. An addon enabled persistently (see Setup) starts its server when Blender opens. If the port still isn't listening after ~20 s, ask the user to press **Start MCP Server** in the N panel's **MCP for Blender** tab. Don't script Blender's UI with osascript or synthetic input.
+4. **Probe.** `mcp__blender__get_scene_info`. Note the object names; later calls take them verbatim.
+5. **Unity handoff only (skip otherwise):**
    - Run the session from the Unity project's own folder, so its Unity MCP server talks to that project's Editor. A session started in another repo's worktree routes to that repo's Editors.
    - Check that `mcp__UnityMCP__blender_bridge` is loaded. If not, `mcp__UnityMCP__manage_tools({ action: "activate", group: "asset_gen" })`.
    - `blender_bridge` takes no `unity_instance` argument. Pin the right Editor with `set_active_instance`, matching by project `path`.
@@ -48,7 +53,7 @@ Ask the user before installing anything. Then:
 
 ### Inspect
 - `mcp__blender__get_scene_info` for structure.
-- `mcp__blender__look` to see the result: viewport, camera or set angles; solid, material or rendered shading. Look at the image before describing it.
+- `mcp__blender__look` to see the result from the viewport, the camera or set angles. Look at the image before describing it. Ask for **solid** shading unless the task is about materials or lighting (see **Memory**).
 
 ### Author in Blender
 - **Save first.** `execute_blender_code` (and the bridge's `run_python`) run arbitrary Python with no undo checkpoint. Before the first mutation, run `bpy.ops.wm.save_mainfile()` (or `save_as_mainfile(filepath=...)` for an unsaved file).
@@ -60,7 +65,7 @@ Ask the user before installing anything. Then:
 ### Hand off to Unity
 **Without the bridge** (any Unity project): export from Blender with `execute_blender_code`. Use `bpy.ops.export_scene.fbx(filepath=..., use_selection=True)`, or `export_scene.gltf` when the project has glTFast. Then `mcp__UnityMCP__import_model_file({ source_path, output_folder, target_size })`.
 
-**With the bridge** (preflight step 4 passed), one call:
+**With the bridge** (preflight step 5 passed), one call:
 ```
 blender_bridge({
   action: "import_model",
@@ -83,6 +88,31 @@ blender_bridge({
 - `mcp__UnityMCP__read_console` for import warnings, e.g. missing textures or a shader that fell back to an error material.
 - Save the scene (`manage_scene({ action: "save" })`) and report every new asset path. Commit each new asset **with its `.meta`**.
 
+## Memory
+
+Measured on Blender 5.3.1, Apple Silicon (Metal), with a 30-prop low-poly build script:
+
+| State | Footprint |
+|---|---|
+| GUI, idle default scene | ~1.0 GB (~600 MB of it Metal graphics) |
+| GUI, after building 30 props (4 rebuilds, no leak) | 1.1–1.3 GB |
+| GUI, viewport in **material preview** | **2.8 GB** |
+| GUI, viewport in **rendered** (EEVEE) | 2.7 GB, **peak 3.6 GB** |
+| GUI, back to solid | 1.4 GB (EEVEE frees most of it) |
+| Material preview with lean EEVEE pools (below) | 2.1 GB |
+| **Headless** `--background` build + 30 FBX exports | **140 MB peak, 1 s, then exits** |
+
+What follows from it:
+- **Build and export headless.** Keep the GUI for looking.
+- **Keep viewports in solid shading.** EEVEE allocates its shadow pool (512 MB by default), world probe and compiled shaders the moment any 3D view uses material preview or rendered shading. The addon's `get_viewport_screenshot` (the bridge's `screenshot` uses it) captures offscreen and shows solid shading anyway, so switching modes for it costs ~1.7 GB for nothing. Set a solid view to `shading.color_type = 'MATERIAL'` to see the material preview colours.
+- **When you do need materials or lighting**, shrink EEVEE first, then switch back to solid as soon as you've looked. This cut ~700 MB in the test:
+  ```python
+  s = bpy.context.scene
+  s.eevee.shadow_pool_size = '64'; s.eevee.gi_cubemap_resolution = '128'; s.world.probe_resolution = '256'
+  ```
+  These are scene settings saved into the `.blend`. Apply them only to a scratch or preview file, or set them back before saving a file that ships renders.
+- **Quit Blender when the work is done** (`bpy.ops.wm.quit_blender()` via `execute_blender_code`, after saving), or stop the background task that launched it. Don't leave it idling between sessions.
+
 ## Rules
 
 - **Assets need a licence on record.** Poly Haven is CC0. Sketchfab and Poly Pizza models are often CC-BY and need attribution. Before an imported third-party asset ships, record its source URL, author and licence wherever the project keeps art licences. AI-generated models (Hyper3D, Tripo, Meshy, Hunyuan3D) carry each service's own terms. Name the service in the commit.
@@ -96,7 +126,8 @@ blender_bridge({
 | Symptom | Cause → fix |
 |---|---|
 | No `mcp__blender__*` tools, even after `ToolSearch` | Server not registered at user scope → **Setup → Blender server**, then restart Claude Code. A project `.mcp.json` entry only reaches sessions started in that repo. |
-| Blender vanished mid-task (exit 143) | It was launched as a background task or Bash call of a session, and an interrupt killed it → relaunch detached with `open -a Blender`. Rebuild from the repo's build script if the scene was unsaved. |
+| Blender vanished mid-task (exit 143) | Expected: it was this session's background task, and an interrupt or the session's end stopped it. Relaunch it if you still need it, and rebuild from the repo's build script if the scene was unsaved. |
+| Blender using 2–4 GB | A 3D view is in material preview or rendered shading → switch to solid (see **Memory**). Use a headless build for scripted work. |
 | `Blender addon not reachable at 127.0.0.1:9876` / connection refused | Blender is closed, or the addon isn't enabled persistently → Setup step 2, or have the user press Start in the N panel. Port mismatch → compare the addon panel's port with `BLENDER_PORT` / the Unity Blender Bridge panel. |
 | `blender_bridge` absent from tools | `asset_gen` group inactive → `manage_tools activate asset_gen`. |
 | `Unknown or unsupported command type: blender_bridge` | That project's Unity package is older than the bridge → export + `import_model_file` now; bump `com.coplaydev.unity-mcp` in its own change. |
