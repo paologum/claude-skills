@@ -115,7 +115,7 @@ Rules that have hurt when broken:
 - **Inspect each label before shipping.** Read every visible button / row / field for text wrap, truncation, clipping, misaligned columns. Static screenshots are the whole point — noticing "1st / 2nd / 3rd are visually staggered because of digit-glyph width variance" happens here, not after merge.
 - **Before push, not after.** Capture → inline → wait for OK → then commit and push. Same for a PR body rewrite — preview inline first.
 - **Never commit screenshots to the repo.** `docs/pr-screenshots/` (or wherever) is git-ignored. Upload via `gh attach upload --target <owner>/<repo>#<PR> --format url <path>` and paste the returned URL into the PR body. That's the flow `/pr-screenshot` and `/pr-video` automate — do it manually when they're not the right fit (e.g. images assembled outside Unity).
-- **Image URL scheme matters.** `raw.githubusercontent.com/.../<slashy-branch>/...` 404s in private-repo PR bodies (branch-slash confused with path). Use `gh attach` — it returns either a release-asset URL or a `raw/refs/heads/gh-attach-assets/<uuid>/...` URL, both of which render inline.
+- **Image URL scheme matters.** `raw.githubusercontent.com/.../<slashy-branch>/...` 404s in private-repo PR bodies (branch-slash confused with path). Use `gh attach --strategy browser-session`, or when that's refused, `pr-screenshot`'s `upload_media.py`, which writes to the hidden `_gh-attach-assets[-N]` releases and rolls over at GitHub's 1000-file limit. Both URLs render inline.
 
 ---
 
