@@ -130,7 +130,7 @@ Cleanly stops so a hanging test-runner or an Awake exception won't linger and co
 
 ### Step 8 — upload screenshots to GitHub's user-attachments CDN
 
-**This is the private-repo-critical step.** `raw.githubusercontent.com/…/<sha>/…` links **do not render inline** on private-repo PR bodies — every image comes out as a broken icon. The only URL scheme that renders inline is `github.com/user-attachments/assets/…` (or `github.com/<owner>/<repo>/releases/download/_gh-attach-assets/…`, which `gh attach` uses as a repo-branch fallback).
+**This is the private-repo-critical step.** `raw.githubusercontent.com/…/<sha>/…` links **do not render inline** on private-repo PR bodies — every image comes out as a broken icon. The only URL scheme that renders inline is `github.com/user-attachments/assets/…` (or `github.com/<owner>/<repo>/releases/download/_gh-attach-assets[-N]/…`, the hidden attachment releases).
 
 Upload each screenshot and capture the CDN URL:
 
@@ -140,7 +140,14 @@ gh attach upload /tmp/<slug>-02-lobby.png  --target <owner>/<repo>#<PR>  --forma
 gh attach upload /tmp/<slug>-03-game.png   --target <owner>/<repo>#<PR>  --format url
 ```
 
-Each command prints one URL — capture it. If `gh attach whoami` was NOT LOGGED IN from the Context block, tell the user to run `gh attach login` (one-time, opens browser, cookie saved to keychain) and pause — do not try to embed images via a URL scheme you know renders broken.
+Each command prints one URL — capture it. If `gh attach` is not logged in, or the upload fails (a 422 on private repos is common), upload to the attachment release instead:
+
+```bash
+python3 <pr-screenshot skill dir>/upload_media.py --repo <owner>/<repo> \
+  /tmp/<slug>-01-start.png /tmp/<slug>-02-lobby.png /tmp/<slug>-03-game.png
+```
+
+It prints one URL per file. Don't use `gh attach --strategy release-asset` for this: it only writes to `_gh-attach-assets`, which fails for good at GitHub's 1000-file limit. `upload_media.py` rolls over to `_gh-attach-assets-2`, `-3`, … when a release is full. Never embed images via a URL scheme you know renders broken.
 
 ### Step 9 — post the verification comment on the PR
 

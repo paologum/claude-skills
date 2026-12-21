@@ -1,6 +1,6 @@
 ---
 name: pr-video
-description: Records a Unity Editor UI/gameplay clip and embeds it as an inline playable video in the current Pull Request. Primary path uses Unity Recorder (H.264 MP4 via UnityMediaEncoder — no ffmpeg) + `gh attach` (Addono/gh-attach, browser-session auth) to upload to the `github.com/user-attachments/assets/*` CDN — the only URL scheme GitHub server-side-renders as a real `<video>` element with play/scrub/fullscreen. When browser-session is rejected (private-repo 422s, missing cookie), automatic fallback to a GIF via gifski uploaded through `gh attach --strategy release-asset` (hidden `_gh-attach-assets` release; renders inline as animated `<img>` on private repos, doesn't need the browser cookie, doesn't commit anything to the repo). Only then falls to chat-handoff (SendUserFile → drag-drop in web UI) or a committed GIF as last resorts. Verifies every step end-to-end — file exists and has non-zero duration, upload URL returns HTTP 200, PR body's rendered HTML actually contains a `<video>` or `<img>` tag pointing at the uploaded asset. Never leaves a broken PR. Use when the user asks to record a PR video, capture a Unity video for the PR, add a video demo to the PR, screencast the change for review, "show the reviewer the animation", or "attach a video to this PR".
+description: Records a Unity Editor UI/gameplay clip and embeds it as an inline playable video in the current Pull Request. Primary path uses Unity Recorder (H.264 MP4 via UnityMediaEncoder — no ffmpeg) + `gh attach` (Addono/gh-attach, browser-session auth) to upload to the `github.com/user-attachments/assets/*` CDN — the only URL scheme GitHub server-side-renders as a real `<video>` element with play/scrub/fullscreen. When browser-session is rejected (private-repo 422s, missing cookie), automatic fallback to a GIF via gifski uploaded through pr-screenshot's `upload_media.py` (hidden `_gh-attach-assets[-N]` releases that roll over at the 1000-file limit; renders inline as animated `<img>` on private repos, doesn't need the browser cookie, doesn't commit anything to the repo). Only then falls to chat-handoff (SendUserFile → drag-drop in web UI) or a committed GIF as last resorts. Verifies every step end-to-end — file exists and has non-zero duration, upload URL returns HTTP 200, PR body's rendered HTML actually contains a `<video>` or `<img>` tag pointing at the uploaded asset. Never leaves a broken PR. Use when the user asks to record a PR video, capture a Unity video for the PR, add a video demo to the PR, screencast the change for review, "show the reviewer the animation", or "attach a video to this PR".
 allowed-tools: "Bash(git *) Bash(gh *) Bash(gh attach *) Bash(mkdir *) Bash(ls *) Bash(rm *) Bash(du *) Bash(brew *) Bash(which *) Bash(gifski *) Bash(ffmpeg *) Bash(ffprobe *) Bash(curl *) Bash(stat *) Read Write Edit"
 argument-hint: "[duration-seconds] [PR-number]"
 ---
@@ -332,17 +332,17 @@ rm -rf /tmp/pr-video-frames
 
 Reference sizing: at 24 fps × 960 px × quality 80, a 12-second clip lands ≈ 850 KB. If the GIF is > 10 MB, retry with `--quality 70 --width 720`, then `--fps 15` if still too big.
 
-### A′2. Upload the GIF via release-asset
+### A′2. Upload the GIF to the attachment release
 
 ```bash
-URL=$(gh attach upload "Temp/pr-video-<PR>-<slug>.gif" \
-  --target "<owner>/<repo>#<PR>" \
-  --strategy release-asset \
-  --format url)
+URL=$(python3 <pr-screenshot skill dir>/upload_media.py --repo "<owner>/<repo>" \
+  "Temp/pr-video-<PR>-<slug>.gif")
 echo "$URL"
 ```
 
-URL shape: `https://github.com/<owner>/<repo>/releases/download/_gh-attach-assets/pr-video-<PR>-<slug>.gif`. If this fails too, fall to **Track B**.
+Use `upload_media.py` (bundled with `pr-screenshot`), not `gh attach --strategy release-asset`. A release holds at most 1000 files and `gh attach` only writes to `_gh-attach-assets`, so it fails for good once that is full. The script writes to the first of `_gh-attach-assets`, `_gh-attach-assets-2`, … with room and creates the next when all are full.
+
+URL shape: `https://github.com/<owner>/<repo>/releases/download/_gh-attach-assets[-N]/pr-video-<PR>-<slug>.gif`. If this fails too, fall to **Track B**.
 
 ### A′3. Verify the URL
 
@@ -368,7 +368,7 @@ Same temp-file → Edit → `--body-file` pattern as A9. Replace the Demo sectio
 gh api "repos/<owner>/<repo>/pulls/<PR>" \
   --header "Accept: application/vnd.github.html+json" \
   --jq .body_html \
-  | grep -c "releases/download/_gh-attach-assets/pr-video-<PR>-<slug>.gif"
+  | grep -c "pr-video-<PR>-<slug>.gif"
 ```
 
 Must be `1` (or greater). If `0`, the URL was written but GitHub's renderer stripped it — check for accidental HTML entity escaping or a wrapping code fence.

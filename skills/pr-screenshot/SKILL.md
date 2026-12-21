@@ -1,6 +1,6 @@
 ---
 name: pr-screenshot
-description: Captures a Unity Play-mode screenshot via MCP, uploads it to GitHub via `gh attach`, and embeds the resulting URL in the current PR's Demo section. Never commits image files to the repo. Tries `--strategy browser-session` first (user-attachments CDN, renders inline everywhere); falls back to `--strategy release-asset` (uploads to a hidden `_gh-attach-assets` release — private-repo-friendly, renders inline as `<img>`) when browser-session returns 422 or the session cookie is missing. Final fallback is a local temp path + drag-drop instructions when `gh attach` is unavailable entirely. Use when the user asks to grab a PR screenshot, add a demo image to the PR, take a Unity screenshot for review, capture the current scene for the PR, or "show the change in the PR".
+description: Captures a Unity Play-mode screenshot via MCP, uploads it to GitHub via `gh attach`, and embeds the resulting URL in the current PR's Demo section. Never commits image files to the repo. Tries `--strategy browser-session` first (user-attachments CDN, renders inline everywhere); falls back to the bundled `upload_media.py` (uploads to a hidden `_gh-attach-assets` release, rolling over to `_gh-attach-assets-2`, `-3`… at GitHub's 1000-file limit — private-repo-friendly, renders inline as `<img>`) when browser-session returns 422 or the session cookie is missing. Final fallback is a local temp path + drag-drop instructions when `gh attach` is unavailable entirely. Use when the user asks to grab a PR screenshot, add a demo image to the PR, take a Unity screenshot for review, capture the current scene for the PR, or "show the change in the PR".
 allowed-tools: "Bash(git *) Bash(gh *) Bash(gh attach *) Bash(mkdir *) Bash(ls *) Bash(rm *) Bash(stat *) Bash(curl *) Bash(which *) Read Write Edit"
 argument-hint: "[PR-number]"
 ---
@@ -72,15 +72,16 @@ Capture a screenshot showing the change on this branch, upload it to GitHub's us
      --target "<owner>/<repo>#<PR>" \
      --strategy browser-session --format url 2>/dev/null)
 
-   # Fallback — hidden release, works without browser-session cookie and on private repos
+   # Fallback — hidden attachment release, works without the cookie and on private repos
    if [ -z "$URL" ] || ! echo "$URL" | grep -q "user-attachments/assets/"; then
-     URL=$(gh attach upload "Temp/pr-screenshot-<PR>-<slug>.png" \
-       --target "<owner>/<repo>#<PR>" \
-       --strategy release-asset --format url)
+     URL=$(python3 <this skill's dir>/upload_media.py --repo "<owner>/<repo>" \
+       "Temp/pr-screenshot-<PR>-<slug>.png")
    fi
    echo "$URL"
    ```
-   The URL is either `https://github.com/user-attachments/assets/<uuid>` (browser-session) or `https://github.com/<owner>/<repo>/releases/download/_gh-attach-assets/<filename>` (release-asset). Both render inline as `<img>` in PR bodies. If BOTH strategies fail, skip to the **`gh attach` unavailable** fallback below.
+   Use `upload_media.py`, not `gh attach --strategy release-asset`, for the fallback. A release holds at most 1000 files and `gh attach` only ever writes to `_gh-attach-assets`, so it fails for good once that release is full. The script writes to the first of `_gh-attach-assets`, `_gh-attach-assets-2`, … with room and creates the next one when all are full. It never moves or overwrites an existing file (a repeated name gets a short suffix unless you pass `--clobber`), so old links keep working. Prefix filenames with the issue or PR number.
+
+   The URL is either `https://github.com/user-attachments/assets/<uuid>` (browser-session) or `https://github.com/<owner>/<repo>/releases/download/_gh-attach-assets[-N]/<filename>` (attachment release). Both render inline as `<img>` in PR bodies. If both fail, skip to the **`gh attach` unavailable** fallback below.
 7. **Verify the URL is reachable**:
    ```bash
    curl -sI -L -o /dev/null -w "%{http_code}" "<the-url>"    # must be 200
